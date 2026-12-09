@@ -1305,7 +1305,7 @@
         const STORAGE_KEY = 'aizabeela_quantum_hms_v3';
         // Set this to the deployed HTTPS FastAPI base URL to enable shared PostgreSQL storage.
         // Leave empty for the standalone GitHub Pages demo (local browser storage).
-        const HMS_API_URL = (window.HMS_API_URL || '').replace(/\\/+$/, '');
+        const HMS_API_URL = (window.HMS_API_URL || '').replace(/\/+$/, '');
 
         // --- Default Seed Data (Users, Doctors, Patients, Clinical Reports, Beds) ---
         const defaultData = {
@@ -1473,6 +1473,12 @@
                         console.warn('Local cache update skipped:', storageError);
                     }
                     switchTab(state.activeTab || 'home');
+                } else {
+                    queueRemoteSave({
+                        currentUser: state.currentUser, users: state.users, patients: state.patients,
+                        doctors: state.doctors, reports: state.reports, appointments: state.appointments,
+                        beds: state.beds, activities: state.activities
+                    });
                 }
             } catch (err) {
                 console.warn('FastAPI connection unavailable; continuing in local demo mode:', err);
