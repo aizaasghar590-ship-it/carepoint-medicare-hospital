@@ -1,6 +1,9 @@
 import os
 from datetime import datetime, timezone
 from typing import Any
+from pathlib import Path
+
+from fastapi.responses import FileResponse
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,8 +15,13 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship,
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql+psycopg://postgres:YOUR_POSTGRES_PASSWORD@localhost:5432/aizabeela_hms",
+    "postgresql+psycopg://postgres:postgres@localhost:5432/aizabeela_hms",
 )
+# Render provides postgres:// or postgresql://; SQLAlchemy uses the psycopg 3 driver.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
@@ -131,7 +139,16 @@ def create_tables():
         raise RuntimeError("PostgreSQL connection failed. Check DATABASE_URL and database credentials.") from exc
 
 
-@app.get("/")
+SITE_FILE = Path(__file__).resolve().parents[2] / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+def serve_frontend():
+    # Serve the unchanged AIZABEELA UI and API from one origin on Render.
+    return FileResponse(SITE_FILE)
+
+
+@app.get("/api")
 def root():
     return {"message": "AizaCare HMS API", "version": "2.0.0", "docs": "/docs"}
 
