@@ -1303,6 +1303,9 @@
     <!-- ========================================================= -->
     <script>
         const STORAGE_KEY = 'aizabeela_quantum_hms_v3';
+        // Set this to the deployed HTTPS FastAPI base URL to enable shared PostgreSQL storage.
+        // Leave empty for the standalone GitHub Pages demo (local browser storage).
+        const HMS_API_URL = (window.HMS_API_URL || '').replace(/\\/+$/, '');
 
         // --- Default Seed Data (Users, Doctors, Patients, Clinical Reports, Beds) ---
         const defaultData = {
@@ -1450,6 +1453,49 @@
 
         let state = loadState();
 
+        let remoteSaveTimer = null;
+
+        async function syncBackendState() {
+            if (!HMS_API_URL) return;
+            try {
+                const response = await fetch(`${HMS_API_URL}/api/state`);
+                if (!response.ok) throw new Error(`Backend returned ${response.status}`);
+                const result = await response.json();
+                if (result.state) {
+                    state = { ...state, ...result.state };
+                    try {
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                            currentUser: state.currentUser, users: state.users, patients: state.patients,
+                            doctors: state.doctors, reports: state.reports, appointments: state.appointments,
+                            beds: state.beds, activities: state.activities
+                        }));
+                    } catch (storageError) {
+                        console.warn('Local cache update skipped:', storageError);
+                    }
+                    switchTab(state.activeTab || 'home');
+                }
+            } catch (err) {
+                console.warn('FastAPI connection unavailable; continuing in local demo mode:', err);
+            }
+        }
+
+        function queueRemoteSave(payload) {
+            if (!HMS_API_URL) return;
+            clearTimeout(remoteSaveTimer);
+            remoteSaveTimer = setTimeout(async () => {
+                try {
+                    const response = await fetch(`${HMS_API_URL}/api/state`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error(`Backend returned ${response.status}`);
+                } catch (err) {
+                    console.warn('FastAPI save failed; local browser copy is retained:', err);
+                }
+            }, 600);
+        }
+
         function saveState() {
             try {
                 const toSave = {
@@ -1463,6 +1509,7 @@
                     activities: state.activities
                 };
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+                queueRemoteSave(toSave);
             } catch (err) {
                 console.warn('Storage save fallback:', err);
             }
@@ -3159,6 +3206,7 @@
             setDefaultApptDate();
             syncDoctorsDropdown();
             switchTab('home');
+            syncBackendState();
         };
     </script>
 </body>
