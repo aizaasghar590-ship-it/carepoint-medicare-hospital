@@ -1,32 +1,32 @@
-# AizaCare Hospital Management System
+# AIZABEELA Hospital Management System
 
-This project keeps the original AIZABEELA dashboard design and adds a configurable FastAPI + PostgreSQL backend.
+The original AIZABEELA frontend design is retained. The same HTML interface is served by FastAPI on Render, with PostgreSQL persistence through the configured database.
 
-## What is included
+## Project components
 
-- Frontend: `index.html` (GitHub Pages static site).
+- Frontend: original `index.html` design and existing dashboard pages.
 - Backend: FastAPI in `backend/app/main.py`.
-- Database: PostgreSQL with related tables: `hms_users`, `hms_doctors`, `hms_patients`, `hms_appointments`, `hms_clinical_reports`, `hms_beds`, `hms_activity_logs`, and `hms_shared_state`.
-- Demo dashboard: 50 synthetic patient records and four clearly labelled operational insight cards. Demo records are fictional and are not clinical advice.
-- Roles remain within the agreed project scope; Pharmacist and Lab Technician are not included.
+- Database: PostgreSQL; tables include users, doctors, patients, appointments, clinical reports, beds, activity logs, and a shared state snapshot.
+- Demo content: 50 fictional extra patients and four operational insight cards. These are sample/demo records, not real patient data or clinical advice.
+- Roles: Super Admin, Admin, Doctor, Receptionist. Pharmacist and Lab Technician are not in the agreed scope.
 
-## Run the backend locally (Windows)
+## Deploy full-stack app
 
-1. Install Python 3.10+ and PostgreSQL.
-2. Create a PostgreSQL database named `aizabeela_hms`.
-3. Copy `backend/.env.example` to `backend/.env`.
-4. Replace the example database password in `DATABASE_URL`. Never commit your real password.
-5. Open a terminal in this folder and run `backend\\run_backend.bat`.
-6. Check `http://127.0.0.1:8000/health`. API documentation is at `http://127.0.0.1:8000/docs`.
+1. Open the repository in Render and choose **New + → Blueprint**.
+2. Select this GitHub repository. Render reads the root `render.yaml` and proposes one FastAPI web service plus a PostgreSQL database.
+3. Review the resources and click **Apply**. Wait for the database and web service to finish provisioning.
+4. Open the web service URL. The root page serves the original AIZABEELA frontend; `/health` checks the database connection and `/docs` shows the API.
 
-## Connect the frontend to the API
+The frontend automatically uses the same-origin FastAPI service on Render. On GitHub Pages it remains a static preview and stores changes only in that browser.
 
-The frontend preserves local browser storage as a fallback. To enable shared PostgreSQL-backed state, set `window.HMS_API_URL` to the HTTPS base URL of your deployed FastAPI service before the main application script in `index.html`. For local testing, use `http://127.0.0.1:8000`. Set `CORS_ORIGINS` in the backend environment to the exact GitHub Pages origin (for this repository: `https://aizaasghar590-ship-it.github.io`).
+## Local Windows setup
 
-The frontend automatically loads `GET /api/state` at startup and sends state updates to `PUT /api/state`. Additional read/create endpoints are available for patients, doctors, and appointments.
+1. Install Python 3.10+ and PostgreSQL, then create a database named `aizabeela_hms`.
+2. In `backend`, install dependencies: `pip install -r requirements.txt`.
+3. Set `DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/aizabeela_hms`.
+4. Run: `uvicorn app.main:app --reload` from the backend directory.
+5. Open `http://127.0.0.1:8000`.
 
-## Important deployment and safety notes
+## Important limitations
 
-GitHub Pages hosts only the frontend. It does not run FastAPI or PostgreSQL. A separate backend host and managed PostgreSQL database still need to be provisioned, configured, and tested before the frontend can use shared data. A successful GitHub Pages deployment therefore does not mean the backend is publicly running.
-
-This is an academic demonstration, not a production clinical system. Do not enter real patient information. The current sample login is not secure authentication. Before any real-world clinical use, implement password hashing, secure authentication and role-based authorization on the server, input validation, audit controls, encrypted backups, HTTPS, privacy compliance, and a professional security review.
+This is an academic demonstration. The current sample login is not secure authentication and server-side role authorization/password hashing are not implemented. Do not enter real patient information. Before any real clinic/hospital use, add secure authentication, role-based authorization, audit controls, encrypted backups, privacy compliance, and professional security review. Free hosting/database plans can have limits or expiry; check the provider's current terms.
