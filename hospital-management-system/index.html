@@ -1300,7 +1300,11 @@
     <div id="toast-container" class="fixed bottom-24 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
 
     <!-- ========================================================= -->
-    <!-- JAVASCRIPT APPLICATION LOGIC (WITH AI CHATBOX & REPORTS)  -->
+    <!-- Same-origin FastAPI connection on Render; GitHub Pages remains a static preview. -->
+<script>
+  window.HMS_API_URL = (location.protocol === 'http:' || location.protocol === 'https:') && !location.hostname.endsWith('github.io') ? location.origin : '';
+</script>
+<!-- JAVASCRIPT APPLICATION LOGIC (WITH AI CHATBOX & REPORTS)  -->
     <!-- ========================================================= -->
     <script>
         const STORAGE_KEY = 'aizabeela_quantum_hms_v3';
