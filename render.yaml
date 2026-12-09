@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: aizabeela-hms
+    runtime: python
+    plan: free
+    rootDir: hospital-management-system/backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: aizabeela-hms-db
+          property: connectionString
+      - key: CORS_ORIGINS
+        value: "*"
+
+databases:
+  - name: aizabeela-hms-db
+    plan: free
+    databaseName: aizabeela_hms
+    user: aizabeela_hms_user
