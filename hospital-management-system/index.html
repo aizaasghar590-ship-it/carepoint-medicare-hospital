@@ -2625,20 +2625,43 @@
             modal.classList.remove('flex');
         }
 
-        function handleAddDoctor(e) {
+        async function handleAddDoctor(e) {
             e.preventDefault();
-            const rawName = document.getElementById('new-doc-name').value.trim();
+            if (!HMS_API_URL || !sessionStorage.getItem('hms_access_token') ||
+                !['Super Admin', 'Admin'].includes(getActiveRole())) {
+                showToast('Only an authenticated administrator can add a doctor account.', 'emergency');
+                return;
+            }
+            const name = document.getElementById('new-doc-name').value.trim();
             const specialty = document.getElementById('new-doc-specialty').value;
-            const exp = document.getElementById('new-doc-exp').value.trim();
-            const room = document.getElementById('new-doc-room').value.trim();
+            const experience = document.getElementById('new-doc-exp').value.trim() || 'Not specified';
+            const room = document.getElementById('new-doc-room').value.trim() || 'Not assigned';
             const status = document.getElementById('new-doc-status').value;
             const username = document.getElementById('new-doc-username').value.trim().toLowerCase();
             const password = document.getElementById('new-doc-password').value;
-
-            const created = createDoctorRecord({ name: rawName, specialty, exp, room, status, username, password }, false);
-            if (created) {
+            if (password.length < 12) {
+                showToast('Doctor passwords must contain at least 12 characters.', 'emergency');
+                return;
+            }
+            try {
+                const response = await fetch(`${HMS_API_URL}/api/users`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${sessionStorage.getItem('hms_access_token')}` },
+                    body: JSON.stringify({
+                        name, username, password, role: 'Doctor',
+                        info: `${specialty} • ${room}`, specialty, experience, room, status
+                    })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Could not add doctor');
+                await syncBackendState();
+                saveState();
                 e.target.reset();
                 closeAddDoctorModal();
+                refreshAllViews();
+                showToast(`Doctor account created for ${result.user.name}.`, 'success');
+            } catch (err) {
+                showToast(err.message || 'Could not add doctor.', 'emergency');
             }
         }
 
