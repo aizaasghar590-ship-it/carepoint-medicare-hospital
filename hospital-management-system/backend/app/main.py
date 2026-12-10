@@ -258,6 +258,29 @@ app.add_middleware(
 def create_tables():
     try:
         Base.metadata.create_all(bind=engine)
+        # Bootstrap the first administrator only from private deployment variables.
+        bootstrap_user = os.getenv("BOOTSTRAP_ADMIN_USERNAME", "").strip().lower()
+        bootstrap_password = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "")
+        if bootstrap_user and bootstrap_password:
+            if len(bootstrap_password) < 12:
+                raise RuntimeError("BOOTSTRAP_ADMIN_PASSWORD must contain at least 12 characters")
+            with SessionLocal() as db:
+                existing = db.scalar(select(HospitalUser).where(HospitalUser.username == bootstrap_user))
+                if not existing:
+                    data = {
+                        "name": os.getenv("BOOTSTRAP_ADMIN_NAME", "Hospital Super Admin"),
+                        "username": bootstrap_user,
+                        "role": "Super Admin",
+                        "info": "Initial system administrator",
+                        "password_hash": _password_hash(bootstrap_password),
+                    }
+                    db.add(HospitalUser(
+                        id="USR-" + secrets.token_hex(8).upper(),
+                        username=bootstrap_user,
+                        role="Super Admin",
+                        data=data,
+                    ))
+                    db.commit()
     except SQLAlchemyError as exc:
         raise RuntimeError("PostgreSQL connection failed. Check DATABASE_URL and database credentials.") from exc
 
