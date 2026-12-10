@@ -2547,7 +2547,10 @@
         function handleLogout() {
             const prevName = state.currentUser ? state.currentUser.name : 'User';
             sessionStorage.removeItem('hms_access_token');
-            state.currentUser = null;
+            state = {
+                ...state, currentUser: null, users: [], patients: [], doctors: [],
+                reports: [], appointments: [], beds: [], activities: []
+            };
             // Do not leave patient or clinical data in a shared browser after sign-out.
             localStorage.removeItem(STORAGE_KEY);
             showToast(`Signed out from ${prevName}. Select a role to sign in.`, 'info');
