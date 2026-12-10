@@ -312,16 +312,26 @@ def health():
 def get_state(user: dict = Depends(_current_user)):
     with SessionLocal() as db:
         row = db.get(SharedState, 1)
-        if not row:
-            return {"state": None, "updated_at": None}
-        state = dict(row.payload)
+        # Never seed a live database from browser-side sample records.
+        state = dict(row.payload) if row else {
+            "patients": [], "doctors": [], "reports": [],
+            "appointments": [], "beds": [], "activities": []
+        }
         state["currentUser"] = user
-        state["users"] = [
-            {"id": item.id, "name": item.data.get("name", ""), "username": item.username,
-             "role": item.role, "info": item.data.get("info", "")}
-            for item in db.scalars(select(HospitalUser).order_by(HospitalUser.username)).all()
-        ]
-        return {"state": state, "updated_at": row.updated_at}
+        if user["role"] in {"Super Admin", "Admin"}:
+            state["users"] = [
+                {"id": item.id, "name": item.data.get("name", ""), "username": item.username,
+                 "role": item.role, "info": item.data.get("info", "")}
+                for item in db.scalars(select(HospitalUser).order_by(HospitalUser.username)).all()
+            ]
+        else:
+            state["users"] = []
+        if user["role"] == "Receptionist":
+            state["reports"] = []
+        if user["role"] in {"Pharmacist", "Lab Technician"}:
+            for key in ("patients", "doctors", "reports", "appointments", "beds"):
+                state[key] = []
+        return {"state": state, "updated_at": row.updated_at if row else None}
 
 
 def _doctor_id_for_name(db, name: str | None):
@@ -435,12 +445,19 @@ def save_state(payload: StatePayload, user: dict = Depends(_require_roles("Super
 
 @app.get("/api/patients")
 def list_patients(user: dict = Depends(_current_user)):
+    allowed = {"Super Admin", "Admin", "Doctor", "Nurse", "Receptionist"}
+    if user["role"] not in allowed:
+        raise HTTPException(status_code=403, detail="Your role cannot view patient records")
     with SessionLocal() as db:
-        return [p.data for p in db.scalars(select(Patient).order_by(Patient.name)).all()]
+        records = [p.data for p in db.scalars(select(Patient).order_by(Patient.name)).all()]
+        if user["role"] == "Receptionist":
+            safe_fields = {"id", "name", "age", "gender", "doctor", "ward", "status", "demo"}
+            return [{key: value for key, value in record.items() if key in safe_fields} for record in records]
+        return records
 
 
 @app.post("/api/patients")
-def create_patient(patient: PatientInput, user: dict = Depends(_require_roles("Super Admin", "Admin", "Receptionist", "Doctor", "Nurse"))):
+def create_patient(patient: PatientInput, user: dict = Depends(_require_roles("Super Admin", "Admin", "Receptionist"))):
     with SessionLocal() as db:
         if db.get(Patient, patient.id):
             raise HTTPException(status_code=409, detail="Patient ID already exists")
