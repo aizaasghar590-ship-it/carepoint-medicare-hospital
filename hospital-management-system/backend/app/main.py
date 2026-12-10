@@ -124,6 +124,9 @@ class PatientInput(BaseModel):
     status: str | None = None
     demo: bool = False
 
+class RecordPayload(BaseModel):
+    record: dict[str, Any]
+
 
 app = FastAPI(title="AizaCare Hospital Management System API", version="3.0.0")
 
@@ -494,6 +497,78 @@ def create_patient(patient: PatientInput, user: dict = Depends(_require_roles("S
         db.add(Patient(id=patient.id, name=patient.name, doctor_id=doctor_id, status=patient.status, data=data))
         db.commit()
         return {"created": True, "patient": data}
+
+
+@app.post("/api/appointments")
+def create_appointment(payload: RecordPayload, user: dict = Depends(_require_roles("Super Admin", "Admin", "Receptionist"))):
+    record = dict(payload.record)
+    record_id = str(record.get("id") or ("APT-" + secrets.token_hex(6).upper()))
+    record["id"] = record_id
+    with SessionLocal() as db:
+        patient_name = str(record.get("patient") or "")
+        patient = db.scalar(select(Patient).where(Patient.name == patient_name))
+        db.add(Appointment(
+            id=record_id,
+            patient_id=patient.id if patient else None,
+            doctor_id=_doctor_id_for_name(db, record.get("doctor")),
+            appointment_date=str(record.get("date") or ""),
+            status=str(record.get("status") or "Confirmed"),
+            data=record,
+        ))
+        snapshot = db.get(SharedState, 1)
+        if snapshot:
+            updated = dict(snapshot.payload)
+            updated["appointments"] = [record, *updated.get("appointments", [])]
+            snapshot.payload = updated
+            snapshot.updated_at = datetime.now(timezone.utc)
+        else:
+            db.add(SharedState(id=1, payload={
+                "patients": [], "doctors": [], "reports": [], "appointments": [record],
+                "beds": [], "activities": []
+            }, updated_at=datetime.now(timezone.utc)))
+        db.commit()
+    return {"created": True, "appointment": record}
+
+
+@app.post("/api/reports")
+def create_report(payload: RecordPayload, user: dict = Depends(_require_roles("Super Admin", "Admin", "Doctor"))):
+    record = dict(payload.record)
+    with SessionLocal() as db:
+        if user["role"] == "Doctor":
+            doctor = db.scalar(select(Doctor))
+            doctor = next((d for d in db.scalars(select(Doctor)).all()
+                           if d.data.get("username") == user["username"]), None)
+            if not doctor:
+                raise HTTPException(status_code=403, detail="Your account is not linked to a doctor profile")
+            record["doctor"] = doctor.name
+        patient_name = str(record.get("patient") or "")
+        patient_id = record.get("patientId")
+        patient = db.get(Patient, str(patient_id)) if patient_id else db.scalar(
+            select(Patient).where(Patient.name == patient_name)
+        )
+        if not patient:
+            raise HTTPException(status_code=404, detail="Patient record not found")
+        record["patient"] = patient.name
+        record["patientId"] = patient.id
+        record_id = str(record.get("id") or ("RPT-" + secrets.token_hex(6).upper()))
+        record["id"] = record_id
+        db.add(ClinicalReport(
+            id=record_id, patient_id=patient.id,
+            doctor_id=_doctor_id_for_name(db, record.get("doctor")), data=record
+        ))
+        snapshot = db.get(SharedState, 1)
+        if snapshot:
+            updated = dict(snapshot.payload)
+            updated["reports"] = [record, *updated.get("reports", [])]
+            snapshot.payload = updated
+            snapshot.updated_at = datetime.now(timezone.utc)
+        else:
+            db.add(SharedState(id=1, payload={
+                "patients": [], "doctors": [], "reports": [record], "appointments": [],
+                "beds": [], "activities": []
+            }, updated_at=datetime.now(timezone.utc)))
+        db.commit()
+    return {"created": True, "report": record}
 
 
 @app.get("/api/doctors")
