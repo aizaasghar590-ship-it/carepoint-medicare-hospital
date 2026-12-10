@@ -1314,20 +1314,8 @@
 
         // --- Default Seed Data (Users, Doctors, Patients, Clinical Reports, Beds) ---
         const defaultData = {
-            currentUser: {
-                id: 'USR-01',
-                name: 'Aizabeela Chief',
-                username: 'superadmin',
-                role: 'Super Admin',
-                info: 'Master System Authority'
-            },
-            users: [
-                { id: 'USR-01', name: 'Aizabeela Chief', username: 'superadmin', password: '123', role: 'Super Admin', info: 'Master System Authority' },
-                { id: 'USR-02', name: 'Zeeshan Akhtar', username: 'admin', password: '123', role: 'Admin', info: 'Hospital Operations' },
-                { id: 'USR-03', name: 'Dr. Ayesha Khan', username: 'dr.ayesha', password: '123', role: 'Doctor', info: 'Cardiology • Suite 201' },
-                { id: 'USR-04', name: 'Dr. Omar Farooq', username: 'dr.omar', password: '123', role: 'Doctor', info: 'Neurology • OR-03' },
-                { id: 'USR-05', name: 'Sana Mir', username: 'reception', password: '123', role: 'Receptionist', info: 'Front Desk & Admissions' }
-            ],
+            currentUser: null,
+            users: [],
             patients: [
                 { id: 'PT-1041', name: 'Amina Tariq', age: 42, gender: 'Female', blood: 'O+', doctor: 'Dr. Ayesha Khan', ward: 'ICU-01', status: 'Critical' },
                 { id: 'PT-1042', name: 'Usman Ghani', age: 58, gender: 'Male', blood: 'B+', doctor: 'Dr. Omar Farooq', ward: 'Cardio-04', status: 'Admitted' },
@@ -1434,6 +1422,8 @@
                 const raw = localStorage.getItem(STORAGE_KEY);
                 if (raw) {
                     const parsed = JSON.parse(raw);
+                    parsed.currentUser = null;
+                    parsed.users = (parsed.users || []).map(({ password, password_hash, ...safeUser }) => safeUser);
                     return {
                         activeTab: 'home',
                         doctorFilter: 'ALL',
@@ -1461,9 +1451,10 @@
         let remoteSaveTimer = null;
 
         async function syncBackendState() {
-            if (!HMS_API_URL) return;
+            const accessToken = sessionStorage.getItem('hms_access_token');
+            if (!HMS_API_URL || !accessToken) return;
             try {
-                const response = await fetch(`${HMS_API_URL}/api/state`);
+                const response = await fetch(`${HMS_API_URL}/api/state`, { headers: { 'Authorization': `Bearer ${accessToken}` } });
                 if (!response.ok) throw new Error(`Backend returned ${response.status}`);
                 const result = await response.json();
                 if (result.state) {
@@ -1491,13 +1482,14 @@
         }
 
         function queueRemoteSave(payload) {
-            if (!HMS_API_URL) return;
+            const accessToken = sessionStorage.getItem('hms_access_token');
+            if (!HMS_API_URL || !accessToken) return;
             clearTimeout(remoteSaveTimer);
             remoteSaveTimer = setTimeout(async () => {
                 try {
                     const response = await fetch(`${HMS_API_URL}/api/state`, {
                         method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
                         body: JSON.stringify(payload)
                     });
                     if (!response.ok) throw new Error(`Backend returned ${response.status}`);
@@ -2515,99 +2507,90 @@
         }
 
         function fillDemoCreds(role) {
-            const demoUser = state.users.find(u => u.role === role);
             document.getElementById('login-role').value = role;
-            if (demoUser) {
-                document.getElementById('login-username').value = demoUser.username;
-                document.getElementById('login-password').value = demoUser.password;
-            }
+            document.getElementById('login-username').focus();
+            showToast('Enter the username and password supplied by your hospital administrator.', 'info');
         }
 
-        function handleAuthLogin(e) {
+        async function handleAuthLogin(e) {
             e.preventDefault();
+            if (!HMS_API_URL) {
+                showToast('Secure sign-in requires the connected hospital API. The static preview cannot authenticate accounts.', 'emergency');
+                return;
+            }
             const role = document.getElementById('login-role').value;
             const username = document.getElementById('login-username').value.trim().toLowerCase();
             const password = document.getElementById('login-password').value;
-
-            const matched = state.users.find(u =>
-                u.role === role &&
-                u.username.toLowerCase() === username &&
-                u.password === password
-            );
-
-            if (!matched) {
-                showToast(`Invalid ${role} username or password! Try Quick Demo Fill or Self-Register.`, 'emergency');
-                return;
+            try {
+                const response = await fetch(`${HMS_API_URL}/api/auth/login`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Sign-in failed');
+                if (result.user.role !== role) throw new Error('The selected role does not match this account.');
+                sessionStorage.setItem('hms_access_token', result.access_token);
+                state.currentUser = result.user;
+                await syncBackendState();
+                saveState();
+                closeAuthModal();
+                logActivity(`${result.user.name} signed in as ${result.user.role}`, 'cyan');
+                showToast(`Welcome, ${result.user.name}!`, 'success');
+                refreshAllViews();
+                switchTab('dashboard');
+            } catch (err) {
+                showToast(err.message || 'Could not sign in. Check the API connection.', 'emergency');
             }
-
-            state.currentUser = { ...matched };
-            saveState();
-            closeAuthModal();
-            logActivity(`${matched.name} signed in as ${matched.role}`, 'cyan');
-            showToast(`Welcome back, ${matched.name} (${matched.role})!`, 'success');
-            refreshAllViews();
-            switchTab('dashboard');
         }
 
-        function handleAuthRegister(e) {
+        async function handleAuthRegister(e) {
             e.preventDefault();
+            if (!HMS_API_URL || !sessionStorage.getItem('hms_access_token') ||
+                !['Super Admin', 'Admin'].includes(getActiveRole())) {
+                showToast('Only an authenticated hospital administrator can create staff accounts.', 'emergency');
+                return;
+            }
             const role = document.getElementById('reg-role').value;
             const name = document.getElementById('reg-name').value.trim();
             const username = document.getElementById('reg-username').value.trim().toLowerCase();
             const password = document.getElementById('reg-password').value;
-
-            if (state.users.some(u => u.username.toLowerCase() === username)) {
-                showToast('Username already exists! Please choose a unique login ID.', 'emergency');
+            const specialty = document.getElementById('reg-specialty').value;
+            const exp = document.getElementById('reg-exp').value.trim() || '5 Yrs';
+            const room = document.getElementById('reg-room').value.trim() || 'Suite 401';
+            if (password.length < 12) {
+                showToast('Use a password with at least 12 characters.', 'emergency');
                 return;
             }
-
-            let info = 'Hospital Staff';
-            if (role === 'Super Admin') info = 'Master System Authority';
-            if (role === 'Admin') info = 'Hospital Operations';
-            if (role === 'Receptionist') info = 'Front Desk & Admissions';
-
-            if (role === 'Doctor') {
-                const specialty = document.getElementById('reg-specialty').value;
-                const exp = document.getElementById('reg-exp').value.trim() || '5 Yrs';
-                const room = document.getElementById('reg-room').value.trim() || 'Suite 401';
-                const formattedDocName = name.startsWith('Dr.') ? name : `Dr. ${name}`;
-                info = `${specialty} • ${room}`;
-
-                state.doctors.unshift({
-                    id: 'DOC-' + String(state.doctors.length + 1).padStart(2, '0'),
-                    name: formattedDocName,
-                    specialty,
-                    exp,
-                    rating: '5.0',
-                    status: 'Available',
-                    room,
-                    username
+            const info = role === 'Doctor' ? `${specialty} • ${room}` : 'Hospital Staff';
+            try {
+                const response = await fetch(`${HMS_API_URL}/api/users`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${sessionStorage.getItem('hms_access_token')}` },
+                    body: JSON.stringify({ name, username, password, role, info })
                 });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Account creation failed');
+                if (role === 'Doctor') state.doctors.unshift({
+                    id: 'DOC-' + String(state.doctors.length + 1).padStart(2, '0'),
+                    name: name.startsWith('Dr.') ? name : `Dr. ${name}`,
+                    specialty, exp, rating: '5.0', status: 'Available', room, username
+                });
+                await syncBackendState();
+                saveState();
+                e.target.reset();
+                closeAuthModal();
+                logActivity(`New ${role} account created: ${result.user.name} (@${username})`, 'emerald');
+                showToast(`Account created for ${result.user.name}.`, 'success');
+                refreshAllViews();
+                switchTab(role === 'Doctor' ? 'doctors' : 'dashboard');
+            } catch (err) {
+                showToast(err.message || 'Could not create account.', 'emergency');
             }
-
-            const newUser = {
-                id: 'USR-' + String(state.users.length + 1).padStart(2, '0'),
-                name: role === 'Doctor' && !name.startsWith('Dr.') ? `Dr. ${name}` : name,
-                username,
-                password,
-                role,
-                info
-            };
-
-            state.users.unshift(newUser);
-            state.currentUser = { ...newUser };
-            saveState();
-
-            e.target.reset();
-            closeAuthModal();
-            logActivity(`New ${role} account registered: ${newUser.name} (@${username})`, 'emerald');
-            showToast(`Account created & signed in as ${newUser.name} (${role})!`, 'success');
-            refreshAllViews();
-            switchTab(role === 'Doctor' ? 'doctors' : 'dashboard');
         }
 
         function handleLogout() {
             const prevName = state.currentUser ? state.currentUser.name : 'User';
+            sessionStorage.removeItem('hms_access_token');
             state.currentUser = null;
             saveState();
             showToast(`Signed out from ${prevName}. Select a role to sign in.`, 'info');
