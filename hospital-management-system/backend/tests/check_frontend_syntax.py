@@ -5,8 +5,8 @@ import tempfile
 
 html_path = Path(__file__).resolve().parents[2] / "index.html"
 html = html_path.read_text(encoding="utf-8")
-scripts = re.findall(r"<script\\b([^>]*)>(.*?)</script\\s*>", html, flags=re.IGNORECASE | re.DOTALL)
-inline_scripts = [(attrs, body) for attrs, body in scripts if not re.search(r"\\bsrc\\s*=", attrs, flags=re.IGNORECASE)]
+scripts = re.findall(r"<script\b([^>]*)>(.*?)</script\s*>", html, flags=re.IGNORECASE | re.DOTALL)
+inline_scripts = [(attrs, body) for attrs, body in scripts if not re.search(r"\bsrc\s*=", attrs, flags=re.IGNORECASE)]
 if not inline_scripts:
     raise SystemExit("No inline JavaScript blocks were found to validate.")
 
