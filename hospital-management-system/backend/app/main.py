@@ -145,6 +145,10 @@ class UserCreateInput(BaseModel):
     password: str = Field(min_length=12, max_length=256)
     role: str
     info: str = ""
+    specialty: str | None = None
+    experience: str | None = None
+    room: str | None = None
+    status: str = "Available"
 
 def _b64e(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
@@ -239,6 +243,30 @@ def create_user(payload: UserCreateInput, actor: dict = Depends(_require_roles("
         data = {"name": payload.name.strip(), "username": username, "role": role,
                 "info": payload.info, "password_hash": _password_hash(payload.password)}
         db.add(HospitalUser(id=user_id, username=username, role=role, data=data))
+        if role == "Doctor":
+            doctor_data = {
+                "id": "DOC-" + secrets.token_hex(6).upper(),
+                "name": data["name"] if data["name"].startswith("Dr.") else "Dr. " + data["name"],
+                "specialty": payload.specialty or "General",
+                "exp": payload.experience or "Not specified",
+                "rating": "New",
+                "status": payload.status,
+                "room": payload.room or "Not assigned",
+                "username": username,
+            }
+            db.add(Doctor(id=doctor_data["id"], name=doctor_data["name"],
+                          specialty=doctor_data["specialty"], data=doctor_data))
+            snapshot = db.get(SharedState, 1)
+            if snapshot:
+                updated = dict(snapshot.payload)
+                updated["doctors"] = [*updated.get("doctors", []), doctor_data]
+                snapshot.payload = updated
+                snapshot.updated_at = datetime.now(timezone.utc)
+            else:
+                db.add(SharedState(id=1, payload={
+                    "patients": [], "doctors": [doctor_data], "reports": [],
+                    "appointments": [], "beds": [], "activities": []
+                }, updated_at=datetime.now(timezone.utc)))
         db.commit()
         return {"created": True, "user": {"id": user_id, "name": data["name"],
                 "username": username, "role": role, "info": payload.info}}
