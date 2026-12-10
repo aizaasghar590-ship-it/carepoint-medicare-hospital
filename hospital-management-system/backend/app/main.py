@@ -357,8 +357,17 @@ def get_state(user: dict = Depends(_current_user)):
             ]
         else:
             state["users"] = []
-        if user["role"] == "Receptionist":
+        if user["role"] in {"Receptionist", "Nurse"}:
             state["reports"] = []
+        if user["role"] == "Doctor":
+            doctor = next((d for d in db.scalars(select(Doctor)).all()
+                           if d.data.get("username") == user["username"]), None)
+            if doctor:
+                state["patients"] = [p for p in state.get("patients", []) if p.get("doctor") == doctor.name]
+                state["reports"] = [r for r in state.get("reports", []) if r.get("doctor") == doctor.name]
+                state["appointments"] = [a for a in state.get("appointments", []) if a.get("doctor") == doctor.name]
+            else:
+                state["patients"], state["reports"], state["appointments"] = [], [], []
         if user["role"] in {"Pharmacist", "Lab Technician"}:
             for key in ("patients", "doctors", "reports", "appointments", "beds"):
                 state[key] = []
@@ -484,6 +493,10 @@ def list_patients(user: dict = Depends(_current_user)):
         if user["role"] == "Receptionist":
             safe_fields = {"id", "name", "age", "gender", "doctor", "ward", "status", "demo"}
             return [{key: value for key, value in record.items() if key in safe_fields} for record in records]
+        if user["role"] == "Doctor":
+            doctor = next((d for d in db.scalars(select(Doctor)).all()
+                           if d.data.get("username") == user["username"]), None)
+            return [record for record in records if doctor and record.get("doctor") == doctor.name]
         return records
 
 
@@ -558,6 +571,11 @@ def create_report(payload: RecordPayload, user: dict = Depends(_require_roles("S
         )
         if not patient:
             raise HTTPException(status_code=404, detail="Patient record not found")
+        if user["role"] == "Doctor":
+            doctor = next((d for d in db.scalars(select(Doctor)).all()
+                           if d.data.get("username") == user["username"]), None)
+            if not doctor or patient.doctor_id != doctor.id:
+                raise HTTPException(status_code=403, detail="You can only create reports for your assigned patients")
         record["patient"] = patient.name
         record["patientId"] = patient.id
         record_id = str(record.get("id") or ("RPT-" + secrets.token_hex(6).upper()))
@@ -594,4 +612,9 @@ def list_appointments(user: dict = Depends(_current_user)):
     if user["role"] in {"Pharmacist", "Lab Technician"}:
         raise HTTPException(status_code=403, detail="Your role cannot view appointments")
     with SessionLocal() as db:
-        return [a.data for a in db.scalars(select(Appointment).order_by(Appointment.appointment_date)).all()]
+        records = [a.data for a in db.scalars(select(Appointment).order_by(Appointment.appointment_date)).all()]
+        if user["role"] == "Doctor":
+            doctor = next((d for d in db.scalars(select(Doctor)).all()
+                           if d.data.get("username") == user["username"]), None)
+            return [record for record in records if doctor and record.get("doctor") == doctor.name]
+        return records
