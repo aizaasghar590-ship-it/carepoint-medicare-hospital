@@ -2473,7 +2473,10 @@
                 refreshAllViews();
                 switchTab('dashboard');
             } catch (err) {
+                sessionStorage.removeItem('hms_access_token');
+                state.currentUser = null;
                 showToast(err.message || 'Could not sign in. Check the API connection.', 'emergency');
+                refreshAllViews();
             }
         }
 
