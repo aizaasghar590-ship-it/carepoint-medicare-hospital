@@ -1,11 +1,17 @@
 import os
-from datetime import datetime, timezone
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+from datetime import datetime, timezone, timedelta
 from typing import Any
 from pathlib import Path
 
 from fastapi.responses import FileResponse
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import ForeignKey, Integer, String, create_engine, select, delete
@@ -120,7 +126,124 @@ class PatientInput(BaseModel):
     demo: bool = False
 
 
-app = FastAPI(title="AizaCare Hospital Management System API", version="2.0.0")
+app = FastAPI(title="AizaCare Hospital Management System API", version="3.0.0")
+
+# Authentication foundation: passwords are scrypt-hashed and API access uses signed,
+# expiring bearer tokens. Set JWT_SECRET_KEY and bootstrap credentials as deployment
+# environment variables; never place secrets in source control.
+TOKEN_SECRET = os.getenv("JWT_SECRET_KEY", "")
+TOKEN_TTL_HOURS = int(os.getenv("TOKEN_TTL_HOURS", "8"))
+bearer_scheme = HTTPBearer(auto_error=False)
+VALID_ROLES = {"Super Admin", "Admin", "Doctor", "Nurse", "Receptionist", "Pharmacist", "Lab Technician"}
+
+class LoginInput(BaseModel):
+    username: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=8, max_length=256)
+
+class UserCreateInput(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    username: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=12, max_length=256)
+    role: str
+    info: str = ""
+
+def _b64e(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+def _b64d(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+def _password_hash(password: str, salt: bytes | None = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    derived = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return "scrypt$" + _b64e(salt) + "$" + _b64e(derived)
+
+def _password_verify(password: str, stored: str) -> bool:
+    try:
+        scheme, salt_text, hash_text = stored.split("$", 2)
+        if scheme != "scrypt":
+            return False
+        candidate = _password_hash(password, _b64d(salt_text)).split("$", 2)[2]
+        return hmac.compare_digest(candidate, hash_text)
+    except (ValueError, TypeError):
+        return False
+
+def _issue_token(user: dict) -> str:
+    if len(TOKEN_SECRET) < 32:
+        raise HTTPException(status_code=503, detail="Authentication is not configured on this server")
+    now = datetime.now(timezone.utc)
+    header = _b64e(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    payload = _b64e(json.dumps({
+        "sub": user["id"], "username": user["username"], "role": user["role"],
+        "iat": int(now.timestamp()), "exp": int((now + timedelta(hours=TOKEN_TTL_HOURS)).timestamp())
+    }, separators=(",", ":")).encode())
+    message = f"{header}.{payload}"
+    signature = _b64e(hmac.new(TOKEN_SECRET.encode(), message.encode(), hashlib.sha256).digest())
+    return f"{message}.{signature}"
+
+def _current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)) -> dict:
+    if not credentials or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Sign in required", headers={"WWW-Authenticate": "Bearer"})
+    if len(TOKEN_SECRET) < 32:
+        raise HTTPException(status_code=503, detail="Authentication is not configured")
+    try:
+        header, payload, signature = credentials.credentials.split(".")
+        message = f"{header}.{payload}"
+        expected = _b64e(hmac.new(TOKEN_SECRET.encode(), message.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError("signature")
+        claims = json.loads(_b64d(payload))
+        if int(claims["exp"]) <= int(datetime.now(timezone.utc).timestamp()):
+            raise ValueError("expired")
+        with SessionLocal() as db:
+            row = db.get(HospitalUser, str(claims["sub"]))
+            if not row:
+                raise ValueError("user")
+            return {"id": row.id, "username": row.username, "role": row.role, **{
+                k: v for k, v in row.data.items() if k in {"name", "info"}
+            }}
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired session", headers={"WWW-Authenticate": "Bearer"}) from exc
+
+def _require_roles(*roles: str):
+    def checker(user: dict = Depends(_current_user)):
+        if user["role"] not in roles:
+            raise HTTPException(status_code=403, detail="Your account role cannot perform this action")
+        return user
+    return checker
+
+@app.post("/api/auth/login")
+def login(credentials: LoginInput):
+    username = credentials.username.strip().lower()
+    with SessionLocal() as db:
+        row = db.scalar(select(HospitalUser).where(HospitalUser.username == username))
+        if not row or not _password_verify(credentials.password, str(row.data.get("password_hash", ""))):
+            raise HTTPException(status_code=401, detail="Incorrect username or password")
+        user = {"id": row.id, "name": row.data.get("name", ""), "username": row.username,
+                "role": row.role, "info": row.data.get("info", "")}
+        return {"access_token": _issue_token(user), "token_type": "bearer", "user": user}
+
+@app.get("/api/auth/me")
+def auth_me(user: dict = Depends(_current_user)):
+    return {"user": user}
+
+@app.post("/api/users")
+def create_user(payload: UserCreateInput, actor: dict = Depends(_require_roles("Super Admin", "Admin"))):
+    role = payload.role.strip()
+    if role not in VALID_ROLES or (actor["role"] == "Admin" and role in {"Super Admin", "Admin"}):
+        raise HTTPException(status_code=403, detail="This role cannot be assigned by your account")
+    username = payload.username.strip().lower()
+    with SessionLocal() as db:
+        if db.scalar(select(HospitalUser).where(HospitalUser.username == username)):
+            raise HTTPException(status_code=409, detail="Username already exists")
+        user_id = "USR-" + secrets.token_hex(8).upper()
+        data = {"name": payload.name.strip(), "username": username, "role": role,
+                "info": payload.info, "password_hash": _password_hash(payload.password)}
+        db.add(HospitalUser(id=user_id, username=username, role=role, data=data))
+        db.commit()
+        return {"created": True, "user": {"id": user_id, "name": data["name"],
+                "username": username, "role": role, "info": payload.info}}
+
 allowed_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "*").split(",") if x.strip()]
 app.add_middleware(
     CORSMiddleware,
@@ -164,7 +287,7 @@ def health():
 
 
 @app.get("/api/state")
-def get_state():
+def get_state(user: dict = Depends(_current_user)):
     with SessionLocal() as db:
         row = db.get(SharedState, 1)
         return {"state": row.payload if row else None, "updated_at": row.updated_at if row else None}
@@ -185,7 +308,7 @@ def _sync_table(db, model, records, make_row):
 
 
 @app.put("/api/state")
-def save_state(payload: StatePayload):
+def save_state(payload: StatePayload, user: dict = Depends(_require_roles("Super Admin", "Admin"))):
     state = payload.model_dump()
     with SessionLocal() as db:
         try:
@@ -251,13 +374,13 @@ def save_state(payload: StatePayload):
 
 
 @app.get("/api/patients")
-def list_patients():
+def list_patients(user: dict = Depends(_current_user)):
     with SessionLocal() as db:
         return [p.data for p in db.scalars(select(Patient).order_by(Patient.name)).all()]
 
 
 @app.post("/api/patients")
-def create_patient(patient: PatientInput):
+def create_patient(patient: PatientInput, user: dict = Depends(_require_roles("Super Admin", "Admin", "Receptionist", "Doctor", "Nurse"))):
     with SessionLocal() as db:
         if db.get(Patient, patient.id):
             raise HTTPException(status_code=409, detail="Patient ID already exists")
@@ -269,12 +392,12 @@ def create_patient(patient: PatientInput):
 
 
 @app.get("/api/doctors")
-def list_doctors():
+def list_doctors(user: dict = Depends(_current_user)):
     with SessionLocal() as db:
         return [d.data for d in db.scalars(select(Doctor).order_by(Doctor.name)).all()]
 
 
 @app.get("/api/appointments")
-def list_appointments():
+def list_appointments(user: dict = Depends(_current_user)):
     with SessionLocal() as db:
         return [a.data for a in db.scalars(select(Appointment).order_by(Appointment.appointment_date)).all()]
