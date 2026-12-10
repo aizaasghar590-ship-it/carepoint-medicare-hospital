@@ -274,7 +274,7 @@ def create_user(payload: UserCreateInput, actor: dict = Depends(_require_roles("
         return {"created": True, "user": {"id": user_id, "name": data["name"],
                 "username": username, "role": role, "info": payload.info}}
 
-allowed_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "*").split(",") if x.strip()]
+allowed_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
@@ -500,6 +500,8 @@ def create_patient(patient: PatientInput, user: dict = Depends(_require_roles("S
             raise HTTPException(status_code=409, detail="Patient ID already exists")
         data = patient.model_dump()
         doctor_id = _doctor_id_for_name(db, patient.doctor)
+        if patient.doctor and not doctor_id:
+            raise HTTPException(status_code=422, detail="Selected doctor does not exist in the hospital directory")
         db.add(Patient(id=patient.id, name=patient.name, doctor_id=doctor_id, status=patient.status, data=data))
         snapshot = db.get(SharedState, 1)
         if snapshot:
