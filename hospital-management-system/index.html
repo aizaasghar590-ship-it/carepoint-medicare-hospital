@@ -983,9 +983,9 @@
                     Sign In to Portal
                 </button>
 
-                <!-- Quick Demo Credentials Autofill -->
+                <!-- Role selector helper; no demo credentials are supplied -->
                 <div class="pt-3 border-t border-white/10">
-                    <div class="text-[11px] text-slate-400 mb-2 font-medium">Quick One-Click Demo Login Fill:</div>
+                    <div class="text-[11px] text-slate-400 mb-2 font-medium">Choose your account role:</div>
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <button type="button" onclick="fillDemoCreds('Super Admin')" class="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-300 text-[11px] font-semibold">Super Admin</button>
                         <button type="button" onclick="fillDemoCreds('Admin')" class="px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-indigo-300 text-[11px] font-semibold">Admin</button>
@@ -995,7 +995,7 @@
                 </div>
             </form>
 
-            <!-- FORM B: SELF-REGISTER / CREATE NEW ROLE ACCOUNT -->
+            <!-- FORM B: ADMIN-CREATED STAFF ACCOUNT -->
             <form id="auth-register-form" onsubmit="handleAuthRegister(event)" class="hidden space-y-3.5">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
