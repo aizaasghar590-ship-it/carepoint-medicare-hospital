@@ -1911,19 +1911,26 @@
         }
 
         // --- Core Shared Record Creators (Used by Both Modals & Chatbox) ---
-        function createPatientRecord({ name, age, gender, blood, doctor, ward, status }, fromChat = false) {
-            const newId = 'PT-' + (1041 + state.patients.length);
+        async function createPatientRecord({ name, age, gender, blood, doctor, ward, status }, fromChat = false) {
+            const newId = 'PT-' + Date.now().toString(36).toUpperCase();
             const record = { id: newId, name, age, gender, blood, doctor, ward, status };
-            state.patients.unshift(record);
-            saveState();
-            logActivity(`Patient ${name} (${newId}) admitted to ${ward}`, 'cyan');
-            showToast(`${name} (${newId}) admitted successfully!`, 'success');
-            refreshAllViews();
-
-            if (fromChat) {
-                appendChatMessage('ai', `
+            try {
+                const token = sessionStorage.getItem('hms_access_token');
+                if (!HMS_API_URL || !token) throw new Error('Sign in to the hospital system before registering a patient.');
+                const response = await fetch(`${HMS_API_URL}/api/patients`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                    body: JSON.stringify(record)
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Patient record could not be saved.');
+                state.patients.unshift(result.patient || record);
+                logActivity(`Patient ${name} (${newId}) admitted to ${ward}`, 'cyan');
+                showToast(`${name} (${newId}) saved to PostgreSQL.`, 'success');
+                refreshAllViews();
+                if (fromChat) appendChatMessage('ai', `
                     <div class="space-y-1.5">
-                        <div class="text-emerald-300 font-bold">✅ Patient Admitted Successfully! (مریض شامل ہو گیا ہے)</div>
+                        <div class="text-emerald-300 font-bold">Patient record saved successfully.</div>
                         <div class="bg-cosmic-950/70 p-2.5 rounded-xl border border-cyan-400/25 text-[11px] space-y-0.5">
                             <div><strong>ID:</strong> <span class="text-cyan-300 font-mono">${newId}</span> | <strong>Name:</strong> ${escapeHtml(name)}</div>
                             <div><strong>Age/Gender:</strong> ${age}y • ${gender} | <strong>Blood:</strong> ${blood}</div>
@@ -1932,8 +1939,11 @@
                         <button onclick="switchTab('patients')" class="text-[11px] text-cyan-300 underline font-semibold">Open Patient Registry →</button>
                     </div>
                 `);
+                return result.patient || record;
+            } catch (err) {
+                showToast(err.message || 'Patient record was not saved.', 'emergency');
+                return null;
             }
-            return record;
         }
 
         function createDoctorRecord({ name }, fromChat = false) {
@@ -1943,42 +1953,51 @@
             return null;
         }
 
-        function createDoctorReportRecord({ patient, doctor, diagnosis, prescription, notes, severity, followUp }, fromChat = false) {
+        async function createDoctorReportRecord({ patient, doctor, diagnosis, prescription, notes, severity, followUp }, fromChat = false) {
             const matchedPat = state.patients.find(p => p.name.toLowerCase() === patient.toLowerCase() || p.id.toLowerCase() === patient.toLowerCase());
             const reportObj = {
-                id: 'RPT-' + (501 + state.reports.length),
+                id: 'RPT-' + Date.now().toString(36).toUpperCase(),
                 patient: matchedPat ? matchedPat.name : patient,
-                patientId: matchedPat ? matchedPat.id : 'OPD-' + Math.floor(100 + Math.random() * 899),
-                doctor: doctor || (state.doctors[0] ? state.doctors[0].name : 'Dr. Ayesha Khan'),
-                diagnosis,
-                prescription,
+                patientId: matchedPat ? matchedPat.id : '',
+                doctor: doctor || (state.doctors[0] ? state.doctors[0].name : ''),
+                diagnosis, prescription,
                 notes: notes || 'Standard clinical protocol advised.',
                 severity: severity || 'Normal',
                 date: new Date().toISOString().split('T')[0],
                 followUp: followUp || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]
             };
-
-            state.reports.unshift(reportObj);
-            saveState();
-            logActivity(`Clinical report ${reportObj.id} created for ${reportObj.patient} by ${reportObj.doctor}`, 'indigo');
-            showToast(`Doctor Report ${reportObj.id} saved!`, 'success');
-            refreshAllViews();
-
-            if (fromChat) {
-                appendChatMessage('ai', `
+            try {
+                const token = sessionStorage.getItem('hms_access_token');
+                if (!HMS_API_URL || !token) throw new Error('Sign in before creating a clinical report.');
+                const response = await fetch(`${HMS_API_URL}/api/reports`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                    body: JSON.stringify({ record: reportObj })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Clinical report could not be saved.');
+                const saved = result.report || reportObj;
+                state.reports.unshift(saved);
+                logActivity(`Clinical report ${saved.id} created for ${saved.patient} by ${saved.doctor}`, 'indigo');
+                showToast(`Clinical report ${saved.id} saved to PostgreSQL.`, 'success');
+                refreshAllViews();
+                if (fromChat) appendChatMessage('ai', `
                     <div class="space-y-1.5">
-                        <div class="text-indigo-300 font-bold">✅ Doctor Report Generated! (ڈاکٹر رپورٹ تیار ہو گئی)</div>
+                        <div class="text-indigo-300 font-bold">Clinical report saved successfully.</div>
                         <div class="bg-cosmic-950/70 p-2.5 rounded-xl border border-indigo-400/25 text-[11px] space-y-0.5">
-                            <div><strong>Report ID:</strong> <span class="text-cyan-300 font-mono">${reportObj.id}</span> | <strong>Patient:</strong> ${escapeHtml(reportObj.patient)}</div>
-                            <div><strong>Doctor:</strong> ${escapeHtml(reportObj.doctor)} | <strong>Severity:</strong> ${reportObj.severity}</div>
-                            <div><strong>Diagnosis:</strong> ${escapeHtml(reportObj.diagnosis)}</div>
-                            <div><strong>Rx:</strong> <span class="text-emerald-300">${escapeHtml(reportObj.prescription)}</span></div>
+                            <div><strong>Report ID:</strong> <span class="text-cyan-300 font-mono">${saved.id}</span> | <strong>Patient:</strong> ${escapeHtml(saved.patient)}</div>
+                            <div><strong>Doctor:</strong> ${escapeHtml(saved.doctor)} | <strong>Severity:</strong> ${saved.severity}</div>
+                            <div><strong>Diagnosis:</strong> ${escapeHtml(saved.diagnosis)}</div>
+                            <div><strong>Rx:</strong> <span class="text-emerald-300">${escapeHtml(saved.prescription)}</span></div>
                         </div>
-                        <button onclick="openReportPreview('${reportObj.id}')" class="text-[11px] text-indigo-300 underline font-semibold">View / Print Full Report →</button>
+                        <button onclick="openReportPreview('${saved.id}')" class="text-[11px] text-indigo-300 underline font-semibold">View / Print Full Report →</button>
                     </div>
                 `);
+                return saved;
+            } catch (err) {
+                showToast(err.message || 'Clinical report was not saved.', 'emergency');
+                return null;
             }
-            return reportObj;
         }
 
         function createReceptionistRecord({ name }, fromChat = false) {
@@ -1988,28 +2007,31 @@
             return null;
         }
 
-        function createAppointmentRecord({ patient, dept, doctor, date, time, urgency }, fromChat = false) {
+        async function createAppointmentRecord({ patient, dept, doctor, date, time, urgency }, fromChat = false) {
             const apptObj = {
-                id: 'APT-' + Math.floor(804 + Math.random() * 190),
-                patient,
-                dept: dept || 'Cardiology',
-                doctor: doctor || (state.doctors[0] ? state.doctors[0].name : 'Dr. Ayesha Khan'),
+                id: 'APT-' + Date.now().toString(36).toUpperCase(),
+                patient, dept: dept || 'Cardiology',
+                doctor: doctor || (state.doctors[0] ? state.doctors[0].name : ''),
                 date: date || new Date().toISOString().split('T')[0],
-                time: time || '11:00 AM',
-                urgency: urgency || 'Routine',
-                status: 'Confirmed'
+                time: time || '11:00 AM', urgency: urgency || 'Routine', status: 'Confirmed'
             };
-
-            state.appointments.unshift(apptObj);
-            saveState();
-            logActivity(`Appointment ${apptObj.id} booked for ${patient} with ${apptObj.doctor} at ${apptObj.time}`, 'cyan');
-            showToast(`Appointment confirmed for ${patient}!`, 'success');
-            refreshAllViews();
-
-            if (fromChat) {
-                appendChatMessage('ai', `
+            try {
+                const token = sessionStorage.getItem('hms_access_token');
+                if (!HMS_API_URL || !token) throw new Error('Sign in before booking an appointment.');
+                const response = await fetch(`${HMS_API_URL}/api/appointments`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                    body: JSON.stringify({ record: apptObj })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Appointment could not be saved.');
+                state.appointments.unshift(result.appointment || apptObj);
+                logActivity(`Appointment ${apptObj.id} booked for ${patient} with ${apptObj.doctor} at ${apptObj.time}`, 'cyan');
+                showToast(`Appointment saved to PostgreSQL for ${patient}.`, 'success');
+                refreshAllViews();
+                if (fromChat) appendChatMessage('ai', `
                     <div class="space-y-1.5">
-                        <div class="text-sky-300 font-bold">✅ Appointment Confirmed! (اپوائنٹمنٹ بک ہو گئی)</div>
+                        <div class="text-sky-300 font-bold">Appointment saved successfully.</div>
                         <div class="bg-cosmic-950/70 p-2.5 rounded-xl border border-sky-400/25 text-[11px] space-y-0.5">
                             <div><strong>ID:</strong> <span class="text-cyan-300 font-mono">${apptObj.id}</span> | <strong>Patient:</strong> ${escapeHtml(apptObj.patient)}</div>
                             <div><strong>Doctor:</strong> ${escapeHtml(apptObj.doctor)} (${apptObj.dept})</div>
@@ -2018,11 +2040,13 @@
                         <button onclick="switchTab('appointments')" class="text-[11px] text-sky-300 underline font-semibold">View Appointment Queue →</button>
                     </div>
                 `);
+                return result.appointment || apptObj;
+            } catch (err) {
+                showToast(err.message || 'Appointment was not saved.', 'emergency');
+                return null;
             }
-            return apptObj;
         }
 
-        // --- Natural Language Command Parser (English + Roman Urdu / Urdu) ---
         function handleChatSubmit(e) {
             e.preventDefault();
             const input = document.getElementById('chat-input-field');
