@@ -1111,7 +1111,7 @@
                         </div>
                         <div>
                             <label class="block text-[11px] text-slate-300 mb-1">Password</label>
-                            <input type="text" id="new-doc-password" required value="doc123" class="w-full bg-cosmic-950/90 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400">
+                            <input type="text" id="new-doc-password" required minlength="12" placeholder="At least 12 characters" class="w-full bg-cosmic-950/90 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400">
                         </div>
                     </div>
                 </div>
@@ -1759,7 +1759,7 @@
                         <div class="grid grid-cols-3 gap-2">
                             <input type="text" id="cg-doc-room" value="Suite 408" placeholder="Room" class="bg-cosmic-950 border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white">
                             <input type="text" id="cg-doc-user" required placeholder="Username" class="bg-cosmic-950 border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white">
-                            <input type="text" id="cg-doc-pass" value="doc123" placeholder="Password" class="bg-cosmic-950 border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white">
+                            <input type="text" id="cg-doc-pass" minlength="12" placeholder="At least 12 characters" placeholder="Password" class="bg-cosmic-950 border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white">
                         </div>
                         <button type="submit" class="w-full bg-emerald-400 hover:bg-emerald-300 text-cosmic-950 font-bold rounded-lg text-xs py-1.5">Save Doctor & Credentials</button>
                     </form>
@@ -1858,7 +1858,7 @@
             const specialty = document.getElementById('cg-doc-spec').value;
             const room = document.getElementById('cg-doc-room').value.trim() || 'Suite 408';
             const username = document.getElementById('cg-doc-user').value.trim().toLowerCase();
-            const password = document.getElementById('cg-doc-pass').value.trim() || 'doc123';
+            const password = document.getElementById('cg-doc-pass').value.trim();
 
             closeChatGuidedDrawer();
             chatHistory.push({ sender: 'user', text: `Add doctor ${name} (${specialty}, ${room})` });
@@ -1883,7 +1883,7 @@
             e.preventDefault();
             const name = document.getElementById('cg-rec-name').value.trim();
             const username = document.getElementById('cg-rec-user').value.trim().toLowerCase();
-            const password = document.getElementById('cg-rec-pass').value.trim() || '123';
+            const password = document.getElementById('cg-rec-pass').value.trim();
 
             closeChatGuidedDrawer();
             chatHistory.push({ sender: 'user', text: `Add receptionist ${name} (@${username})` });
@@ -1981,44 +1981,11 @@
             return reportObj;
         }
 
-        function createReceptionistRecord({ name, username, password }, fromChat = false) {
-            const cleanUser = username || name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) + Math.floor(10 + Math.random() * 89);
-
-            if (state.users.some(u => u.username.toLowerCase() === cleanUser.toLowerCase())) {
-                if (fromChat) {
-                    appendChatMessage('ai', `<span class="text-rose-300 font-semibold">⚠️ Username "@${escapeHtml(cleanUser)}" is already taken.</span>`);
-                }
-                return null;
-            }
-
-            const newRec = {
-                id: 'USR-' + String(state.users.length + 1).padStart(2, '0'),
-                name,
-                username: cleanUser,
-                password: password || '123',
-                role: 'Receptionist',
-                info: 'Front Desk & Admissions'
-            };
-
-            state.users.unshift(newRec);
-            saveState();
-            logActivity(`New Receptionist account created: ${name} (@${cleanUser})`, 'amber');
-            showToast(`Receptionist ${name} added!`, 'success');
-            refreshAllViews();
-
-            if (fromChat) {
-                appendChatMessage('ai', `
-                    <div class="space-y-1.5">
-                        <div class="text-amber-300 font-bold">✅ Receptionist Account Created! (ریسیپشنسٹ شامل ہو گیا)</div>
-                        <div class="bg-cosmic-950/70 p-2.5 rounded-xl border border-amber-400/25 text-[11px] space-y-0.5">
-                            <div><strong>Name:</strong> ${escapeHtml(name)} | <strong>Role:</strong> Receptionist</div>
-                            <div><strong>Login ID:</strong> <span class="text-cyan-300 font-mono">@${escapeHtml(cleanUser)}</span> | <strong>Password:</strong> <span class="text-amber-300 font-mono">${escapeHtml(newRec.password)}</span></div>
-                        </div>
-                        <button onclick="switchToUserAccount('${newRec.id}')" class="text-[11px] text-amber-300 underline font-semibold">Switch to Receptionist Portal Now →</button>
-                    </div>
-                `);
-            }
-            return newRec;
+        function createReceptionistRecord({ name }, fromChat = false) {
+            const message = 'Staff accounts must be created by an authenticated administrator using the staff account form. No browser-only account was created.';
+            if (fromChat) appendChatMessage('ai', `<span class="text-amber-300 font-semibold">${escapeHtml(message)}</span>`);
+            else showToast(message, 'emergency');
+            return null;
         }
 
         function createAppointmentRecord({ patient, dept, doctor, date, time, urgency }, fromChat = false) {
