@@ -339,73 +339,99 @@ def _sync_table(db, model, records, make_row):
 
 
 @app.put("/api/state")
-def save_state(payload: StatePayload, user: dict = Depends(_require_roles("Super Admin", "Admin"))):
+def save_state(payload: StatePayload, user: dict = Depends(_require_roles("Super Admin"))):
+    """Merge submitted records by ID. Never clear whole tables from a browser snapshot."""
     state = payload.model_dump()
-    state["currentUser"] = user
-    # User accounts are managed only through authenticated account endpoints.
-    state["users"] = []
+    now = datetime.now(timezone.utc)
     with SessionLocal() as db:
         try:
-            # Replace the demo snapshot in one transaction; child tables are cleared before parents.
-            for model in (Appointment, ClinicalReport, Patient, Doctor, Bed, ActivityLog):
-                db.execute(delete(model))
-
             doctors_by_name = {}
-            for i, item in enumerate(state["doctors"]):
-                did = str(item.get("id") or f"doctor-{i+1}")
-                doctor = Doctor(id=did, name=str(item.get("name") or "Unnamed doctor"),
-                                specialty=item.get("specialty") or item.get("department"), data=item)
-                db.add(doctor)
-                doctors_by_name[doctor.name] = did
+            for item in state["doctors"]:
+                did = str(item.get("id") or ("DOC-" + secrets.token_hex(6).upper()))
+                name = str(item.get("name") or "Unnamed doctor")
+                row = db.get(Doctor, did)
+                if row:
+                    row.name = name
+                    row.specialty = item.get("specialty") or item.get("department")
+                    row.data = item
+                else:
+                    db.add(Doctor(id=did, name=name,
+                                  specialty=item.get("specialty") or item.get("department"), data=item))
+                doctors_by_name[name] = did
             db.flush()
 
-            patient_ids = set()
-            for i, item in enumerate(state["patients"]):
-                pid = str(item.get("id") or f"patient-{i+1}")
-                patient_ids.add(pid)
-                db.add(Patient(id=pid, name=str(item.get("name") or "Unnamed patient"),
-                               doctor_id=doctors_by_name.get(item.get("doctor")),
-                               status=item.get("status"), data=item))
+            for item in state["patients"]:
+                pid = str(item.get("id") or ("PAT-" + secrets.token_hex(6).upper()))
+                row = db.get(Patient, pid)
+                data = item
+                values = {"name": str(item.get("name") or "Unnamed patient"),
+                          "doctor_id": doctors_by_name.get(item.get("doctor")) or _doctor_id_for_name(db, item.get("doctor")),
+                          "status": item.get("status"), "data": data}
+                if row:
+                    for key, value in values.items():
+                        setattr(row, key, value)
+                else:
+                    db.add(Patient(id=pid, **values))
             db.flush()
 
-            for i, item in enumerate(state["users"]):
-                db.add(HospitalUser(id=str(item.get("id") or f"user-{i+1}"),
-                                    username=item.get("username"), role=str(item.get("role") or "Staff"), data=item))
-            for i, item in enumerate(state["appointments"]):
-                patient_id = item.get("patientId") or item.get("patient_id")
-                if patient_id not in patient_ids:
-                    patient_id = None
-                db.add(Appointment(id=str(item.get("id") or f"appointment-{i+1}"),
-                                   patient_id=patient_id,
-                                   doctor_id=doctors_by_name.get(item.get("doctor")),
-                                   appointment_date=str(item.get("date") or item.get("appointmentDate") or ""),
-                                   status=item.get("status"), data=item))
-            for i, item in enumerate(state["reports"]):
-                patient_id = item.get("patientId") or item.get("patient_id")
-                if patient_id not in patient_ids:
-                    patient_id = None
-                db.add(ClinicalReport(id=str(item.get("id") or f"report-{i+1}"),
-                                      patient_id=patient_id,
-                                      doctor_id=doctors_by_name.get(item.get("doctor")), data=item))
-            for i, item in enumerate(state["beds"]):
-                db.add(Bed(id=str(item.get("id") or f"bed-{i+1}"), ward=item.get("ward"),
-                           status=item.get("status"), data=item))
-            for i, item in enumerate(state["activities"]):
-                db.add(ActivityLog(id=str(item.get("id") or f"activity-{i+1}"),
-                                   created_at=str(item.get("created_at") or item.get("time") or ""), data=item))
+            for item in state["appointments"]:
+                aid = str(item.get("id") or ("APT-" + secrets.token_hex(6).upper()))
+                row = db.get(Appointment, aid)
+                values = {"patient_id": item.get("patientId") or item.get("patient_id"),
+                          "doctor_id": doctors_by_name.get(item.get("doctor")) or _doctor_id_for_name(db, item.get("doctor")),
+                          "appointment_date": str(item.get("date") or item.get("appointmentDate") or ""),
+                          "status": item.get("status"), "data": item}
+                if row:
+                    for key, value in values.items():
+                        setattr(row, key, value)
+                else:
+                    db.add(Appointment(id=aid, **values))
 
+            for item in state["reports"]:
+                rid = str(item.get("id") or ("RPT-" + secrets.token_hex(6).upper()))
+                row = db.get(ClinicalReport, rid)
+                values = {"patient_id": item.get("patientId") or item.get("patient_id"),
+                          "doctor_id": doctors_by_name.get(item.get("doctor")) or _doctor_id_for_name(db, item.get("doctor")),
+                          "data": item}
+                if row:
+                    for key, value in values.items():
+                        setattr(row, key, value)
+                else:
+                    db.add(ClinicalReport(id=rid, **values))
+
+            for item in state["beds"]:
+                bid = str(item.get("id") or ("BED-" + secrets.token_hex(6).upper()))
+                row = db.get(Bed, bid)
+                values = {"ward": item.get("ward"), "status": item.get("status"), "data": item}
+                if row:
+                    for key, value in values.items():
+                        setattr(row, key, value)
+                else:
+                    db.add(Bed(id=bid, **values))
+
+            for item in state["activities"]:
+                aid = str(item.get("id") or ("LOG-" + secrets.token_hex(6).upper()))
+                row = db.get(ActivityLog, aid)
+                values = {"created_at": str(item.get("created_at") or item.get("time") or ""), "data": item}
+                if row:
+                    for key, value in values.items():
+                        setattr(row, key, value)
+                else:
+                    db.add(ActivityLog(id=aid, **values))
+
+            snapshot = {key: state[key] for key in ("patients", "doctors", "reports", "appointments", "beds", "activities")}
+            snapshot["currentUser"] = {"id": user["id"], "role": user["role"]}
             row = db.get(SharedState, 1)
             if row:
-                row.payload = state
-                row.updated_at = datetime.now(timezone.utc)
+                row.payload = snapshot
+                row.updated_at = now
             else:
-                db.add(SharedState(id=1, payload=state, updated_at=datetime.now(timezone.utc)))
+                db.add(SharedState(id=1, payload=snapshot, updated_at=now))
             db.commit()
-            return {"saved": True, "tables_synced": 7, "updated_at": datetime.now(timezone.utc).isoformat()}
+            return {"saved": True, "mode": "merge", "updated_at": now.isoformat()}
         except SQLAlchemyError as exc:
             db.rollback()
-            raise HTTPException(status_code=503, detail="Could not save to PostgreSQL") from exc
-
+            raise HTTPException(status_code=503, detail="Could not save records to PostgreSQL") from exc
 
 @app.get("/api/patients")
 def list_patients(user: dict = Depends(_current_user)):
