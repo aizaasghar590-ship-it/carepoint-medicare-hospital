@@ -27,4 +27,9 @@ jobs:
       - name: Run security unit tests
         env:
           PYTHONPATH: backend
-        run: python -m unittest discover -s backend/tests -v
+        run: python -m unittest discover -s backend/tests -p "test_*.py" -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check inline frontend JavaScript syntax
+        run: python backend/tests/check_frontend_syntax.py
