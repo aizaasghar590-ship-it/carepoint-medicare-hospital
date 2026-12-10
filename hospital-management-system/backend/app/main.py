@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from sqlalchemy import ForeignKey, Integer, String, create_engine, select, delete
+from sqlalchemy import ForeignKey, Integer, String, create_engine, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
@@ -379,13 +379,6 @@ def _doctor_id_for_name(db, name: str | None):
         return None
     doctor = db.scalar(select(Doctor).where(Doctor.name == name))
     return doctor.id if doctor else None
-
-
-def _sync_table(db, model, records, make_row):
-    db.execute(delete(model))
-    for index, item in enumerate(records):
-        row = make_row(item, index)
-        db.add(row)
 
 
 @app.put("/api/state")
