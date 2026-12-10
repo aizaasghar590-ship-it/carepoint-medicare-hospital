@@ -349,7 +349,7 @@ def _sync_table(db, model, records, make_row):
 
 
 @app.put("/api/state")
-def save_state(payload: StatePayload, user: dict = Depends(_require_roles("Super Admin"))):
+def save_state(payload: StatePayload, user: dict = Depends(_require_roles("Super Admin", "Admin"))):
     """Merge submitted records by ID. Never clear whole tables from a browser snapshot."""
     state = payload.model_dump()
     now = datetime.now(timezone.utc)
@@ -470,11 +470,15 @@ def create_patient(patient: PatientInput, user: dict = Depends(_require_roles("S
 
 @app.get("/api/doctors")
 def list_doctors(user: dict = Depends(_current_user)):
+    if user["role"] in {"Pharmacist", "Lab Technician"}:
+        raise HTTPException(status_code=403, detail="Your role cannot view the doctor directory")
     with SessionLocal() as db:
         return [d.data for d in db.scalars(select(Doctor).order_by(Doctor.name)).all()]
 
 
 @app.get("/api/appointments")
 def list_appointments(user: dict = Depends(_current_user)):
+    if user["role"] in {"Pharmacist", "Lab Technician"}:
+        raise HTTPException(status_code=403, detail="Your role cannot view appointments")
     with SessionLocal() as db:
         return [a.data for a in db.scalars(select(Appointment).order_by(Appointment.appointment_date)).all()]
