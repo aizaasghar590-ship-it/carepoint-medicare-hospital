@@ -1,0 +1,30 @@
+name: HMS backend security checks
+
+on:
+  push:
+    branches: [security-hardening]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hospital-management-system
+    env:
+      DATABASE_URL: postgresql+psycopg://test:test@localhost/testdb
+      JWT_SECRET_KEY: ci-only-secret-key-with-more-than-32-characters
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend requirements
+        run: python -m pip install -r backend/requirements.txt
+      - name: Compile backend
+        run: python -m compileall -q backend/app
+      - name: Run security unit tests
+        env:
+          PYTHONPATH: backend
+        run: python -m unittest discover -s backend/tests -v
