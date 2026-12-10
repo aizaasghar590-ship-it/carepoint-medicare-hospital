@@ -1418,32 +1418,22 @@
 
         // --- Load / Save State ---
         function loadState() {
-            try {
-                const raw = localStorage.getItem(STORAGE_KEY);
-                if (raw) {
-                    const parsed = JSON.parse(raw);
-                    parsed.currentUser = null;
-                    parsed.users = (parsed.users || []).map(({ password, password_hash, ...safeUser }) => safeUser);
-                    return {
-                        activeTab: 'home',
-                        doctorFilter: 'ALL',
-                        staffRoleFilter: 'ALL',
-                        ...defaultData,
-                        ...parsed,
-                        patients: [...defaultData.patients, ...(parsed.patients || [])].filter((item, index, arr) => arr.findIndex(x => x.id === item.id) === index),
-                        doctors: [...defaultData.doctors, ...(parsed.doctors || [])].filter((item, index, arr) => arr.findIndex(x => x.id === item.id) === index),
-                        users: [...defaultData.users, ...(parsed.users || [])].filter((item, index, arr) => arr.findIndex(x => x.id === item.id) === index)
-                    };
-                }
-            } catch (err) {
-                console.warn('Storage read fallback:', err);
-            }
-            return {
-                activeTab: 'home',
-                doctorFilter: 'ALL',
-                staffRoleFilter: 'ALL',
-                ...JSON.parse(JSON.stringify(defaultData))
-            };
+            // The backend is the source of truth. Never restore patient or clinical records
+            // from persistent browser storage, including old versions of this app.
+            try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
+            const fresh = JSON.parse(JSON.stringify(defaultData));
+            fresh.currentUser = null;
+            fresh.users = [];
+            fresh.patients = [];
+            fresh.doctors = [];
+            fresh.reports = [];
+            fresh.appointments = [];
+            fresh.beds = [];
+            fresh.activities = [];
+            fresh.activeTab = 'home';
+            fresh.doctorFilter = 'ALL';
+            fresh.staffRoleFilter = 'ALL';
+            return fresh;
         }
 
         let state = loadState();
@@ -1459,15 +1449,6 @@
                 const result = await response.json();
                 if (result.state) {
                     state = { ...state, ...result.state };
-                    try {
-                        localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                            currentUser: state.currentUser, users: state.users, patients: state.patients,
-                            doctors: state.doctors, reports: state.reports, appointments: state.appointments,
-                            beds: state.beds, activities: state.activities
-                        }));
-                    } catch (storageError) {
-                        console.warn('Local cache update skipped:', storageError);
-                    }
                     switchTab(state.activeTab || 'home');
                 } else {
                     queueRemoteSave({
@@ -1526,7 +1507,6 @@
                     beds: state.beds,
                     activities: state.activities
                 };
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
                 queueRemoteSave(toSave);
             } catch (err) {
                 console.warn('Storage save fallback:', err);
