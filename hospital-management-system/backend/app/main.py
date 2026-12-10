@@ -290,7 +290,16 @@ def health():
 def get_state(user: dict = Depends(_current_user)):
     with SessionLocal() as db:
         row = db.get(SharedState, 1)
-        return {"state": row.payload if row else None, "updated_at": row.updated_at if row else None}
+        if not row:
+            return {"state": None, "updated_at": None}
+        state = dict(row.payload)
+        state["currentUser"] = user
+        state["users"] = [
+            {"id": item.id, "name": item.data.get("name", ""), "username": item.username,
+             "role": item.role, "info": item.data.get("info", "")}
+            for item in db.scalars(select(HospitalUser).order_by(HospitalUser.username)).all()
+        ]
+        return {"state": state, "updated_at": row.updated_at}
 
 
 def _doctor_id_for_name(db, name: str | None):
@@ -310,10 +319,13 @@ def _sync_table(db, model, records, make_row):
 @app.put("/api/state")
 def save_state(payload: StatePayload, user: dict = Depends(_require_roles("Super Admin", "Admin"))):
     state = payload.model_dump()
+    state["currentUser"] = user
+    # User accounts are managed only through authenticated account endpoints.
+    state["users"] = []
     with SessionLocal() as db:
         try:
             # Replace the demo snapshot in one transaction; child tables are cleared before parents.
-            for model in (Appointment, ClinicalReport, Patient, Doctor, HospitalUser, Bed, ActivityLog):
+            for model in (Appointment, ClinicalReport, Patient, Doctor, Bed, ActivityLog):
                 db.execute(delete(model))
 
             doctors_by_name = {}
