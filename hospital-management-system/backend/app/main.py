@@ -495,6 +495,17 @@ def create_patient(patient: PatientInput, user: dict = Depends(_require_roles("S
         data = patient.model_dump()
         doctor_id = _doctor_id_for_name(db, patient.doctor)
         db.add(Patient(id=patient.id, name=patient.name, doctor_id=doctor_id, status=patient.status, data=data))
+        snapshot = db.get(SharedState, 1)
+        if snapshot:
+            updated = dict(snapshot.payload)
+            updated["patients"] = [data, *updated.get("patients", [])]
+            snapshot.payload = updated
+            snapshot.updated_at = datetime.now(timezone.utc)
+        else:
+            db.add(SharedState(id=1, payload={
+                "patients": [data], "doctors": [], "reports": [],
+                "appointments": [], "beds": [], "activities": []
+            }, updated_at=datetime.now(timezone.utc)))
         db.commit()
         return {"created": True, "patient": data}
 
@@ -535,7 +546,6 @@ def create_report(payload: RecordPayload, user: dict = Depends(_require_roles("S
     record = dict(payload.record)
     with SessionLocal() as db:
         if user["role"] == "Doctor":
-            doctor = db.scalar(select(Doctor))
             doctor = next((d for d in db.scalars(select(Doctor)).all()
                            if d.data.get("username") == user["username"]), None)
             if not doctor:
