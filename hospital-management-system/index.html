@@ -1936,59 +1936,11 @@
             return record;
         }
 
-        function createDoctorRecord({ name, specialty, exp, room, status, username, password }, fromChat = false) {
-            const formattedName = name.startsWith('Dr.') ? name : `Dr. ${name}`;
-            const cleanUser = username || formattedName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) + Math.floor(10 + Math.random() * 89);
-
-            if (state.users.some(u => u.username.toLowerCase() === cleanUser.toLowerCase())) {
-                if (fromChat) {
-                    appendChatMessage('ai', `<span class="text-rose-300 font-semibold">⚠️ Username "@${escapeHtml(cleanUser)}" already exists. Please use a unique username.</span>`);
-                } else {
-                    showToast('Username already taken!', 'emergency');
-                }
-                return null;
-            }
-
-            const newDoc = {
-                id: 'DOC-' + String(state.doctors.length + 1).padStart(2, '0'),
-                name: formattedName,
-                specialty,
-                exp: exp || '8 Yrs',
-                rating: '5.0',
-                status: status || 'Available',
-                room: room || 'Suite 405',
-                username: cleanUser
-            };
-            state.doctors.unshift(newDoc);
-
-            state.users.unshift({
-                id: 'USR-' + String(state.users.length + 1).padStart(2, '0'),
-                name: formattedName,
-                username: cleanUser,
-                password: password || 'doc123',
-                role: 'Doctor',
-                info: `${specialty} • ${newDoc.room}`
-            });
-
-            saveState();
-            logActivity(`Added ${formattedName} (${specialty}) with login @${cleanUser}`, 'emerald');
-            showToast(`${formattedName} added! Login: ${cleanUser}`, 'success');
-            refreshAllViews();
-
-            if (fromChat) {
-                appendChatMessage('ai', `
-                    <div class="space-y-1.5">
-                        <div class="text-emerald-300 font-bold">✅ Specialist Doctor Added! (ڈاکٹر شامل ہو گئے ہیں)</div>
-                        <div class="bg-cosmic-950/70 p-2.5 rounded-xl border border-emerald-400/25 text-[11px] space-y-0.5">
-                            <div><strong>Doctor:</strong> ${escapeHtml(formattedName)} (${specialty})</div>
-                            <div><strong>Room:</strong> ${escapeHtml(newDoc.room)} | <strong>Status:</strong> ${newDoc.status}</div>
-                            <div><strong>Login ID:</strong> <span class="text-cyan-300 font-mono">@${escapeHtml(cleanUser)}</span> | <strong>Pass:</strong> <span class="text-amber-300 font-mono">${escapeHtml(password || 'doc123')}</span></div>
-                        </div>
-                        <button onclick="switchTab('doctors')" class="text-[11px] text-emerald-300 underline font-semibold">View Doctors Directory →</button>
-                    </div>
-                `);
-            }
-            return newDoc;
+        function createDoctorRecord({ name }, fromChat = false) {
+            const message = 'Doctor accounts must be created through the authenticated Add Doctor form. No local password or browser-only account was created.';
+            if (fromChat) appendChatMessage('ai', `<span class="text-amber-300 font-semibold">${escapeHtml(message)}</span>`);
+            else showToast(message, 'emergency');
+            return null;
         }
 
         function createDoctorReportRecord({ patient, doctor, diagnosis, prescription, notes, severity, followUp }, fromChat = false) {
