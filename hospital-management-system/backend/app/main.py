@@ -19,10 +19,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+psycopg://postgres:postgres@localhost:5432/aizabeela_hms",
-)
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL must be configured in the hosting provider's private environment settings")
 # Render provides postgres:// or postgresql://; SQLAlchemy uses the psycopg 3 driver.
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
@@ -296,7 +295,7 @@ def serve_frontend():
 
 @app.get("/api")
 def root():
-    return {"message": "AizaCare HMS API", "version": "2.0.0", "docs": "/docs"}
+    return {"message": "AizaCare HMS API", "version": "3.0.0", "docs": "/docs"}
 
 
 @app.get("/health")
