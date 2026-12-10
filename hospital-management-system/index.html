@@ -1477,13 +1477,18 @@
                     });
                 }
             } catch (err) {
-                console.warn('FastAPI connection unavailable; continuing in local demo mode:', err);
+                console.error('Hospital API sync failed:', err);
+                throw err;
             }
         }
 
         function queueRemoteSave(payload) {
             const accessToken = sessionStorage.getItem('hms_access_token');
             if (!HMS_API_URL || !accessToken) return;
+            if (!['Super Admin', 'Admin'].includes(getActiveRole())) {
+                console.info('This role currently has read-only shared database access.');
+                return;
+            }
             clearTimeout(remoteSaveTimer);
             remoteSaveTimer = setTimeout(async () => {
                 try {
